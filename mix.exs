@@ -3,8 +3,13 @@ defmodule NavBuddy2.MixProject do
 
   @version "0.4.0"
 
-  # CI overrides this to test the lowest supported LiveView (see .github/workflows/ci.yml).
-  @live_view_requirement System.get_env("NAV_BUDDY2_LIVE_VIEW", "~> 0.20.17 or ~> 1.0")
+  # CI sets this to test the lowest supported LiveView (see .github/workflows/ci.yml).
+  # An empty value counts as unset.
+  @live_view_override System.get_env("NAV_BUDDY2_LIVE_VIEW", "")
+  @live_view_requirement if(@live_view_override == "",
+                           do: "~> 0.20.17 or ~> 1.0",
+                           else: @live_view_override
+                         )
   @source_url "https://github.com/SangRJ/nav_buddy2"
 
   def project do
@@ -38,7 +43,7 @@ defmodule NavBuddy2.MixProject do
 
   # LiveView 0.20's test helpers parse HTML with Floki (1.x uses LazyHTML).
   defp old_live_view_test_deps do
-    if System.get_env("NAV_BUDDY2_LIVE_VIEW"), do: [{:floki, ">= 0.30.0", only: :test}], else: []
+    if @live_view_override == "", do: [], else: [{:floki, ">= 0.30.0", only: :test}]
   end
 
   defp description do

@@ -51,7 +51,7 @@ end
 defmodule NavBuddy2.IntegrationTest.PageLive do
   use Phoenix.LiveView
 
-  # No handle_params/3 on purpose: the hook must work without one.
+  # No handle_params/3 on purpose: the hook must set @current_path without one.
   def mount(_params, _session, socket), do: {:ok, socket}
 
   def render(assigns) do
@@ -67,6 +67,16 @@ defmodule NavBuddy2.IntegrationTest.PageLive do
   end
 end
 
+defmodule NavBuddy2.IntegrationTest.PatchLive do
+  use Phoenix.LiveView
+
+  # LiveView 0.20 requires handle_params/3 on a view that receives live
+  # patches (1.x does not); the hook still sets @current_path before it runs.
+  def mount(_params, _session, socket), do: {:ok, socket}
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+  def render(assigns), do: NavBuddy2.IntegrationTest.PageLive.render(assigns)
+end
+
 defmodule NavBuddy2.IntegrationTest.Router do
   use Phoenix.Router
   import Phoenix.LiveView.Router
@@ -79,9 +89,9 @@ defmodule NavBuddy2.IntegrationTest.Router do
     pipe_through(:browser)
 
     live_session :nav, on_mount: [NavBuddy2.Hooks] do
-      live("/", PageLive)
+      live("/", PatchLive)
       live("/projects/archived/2025", PageLive)
-      live("/settings/profile", PageLive)
+      live("/settings/profile", PatchLive)
     end
   end
 end

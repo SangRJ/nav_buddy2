@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }} / LiveView ${{ matrix.live_view || 'locked' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Lowest supported versions.
+          - elixir: "1.15"
+            otp: "26"
+            live_view: "~> 0.20.17"
+          # Latest versions, using mix.lock. Also checks formatting.
+          - elixir: "1.19"
+            otp: "28"
+            lint: true
+    env:
+      MIX_ENV: test
+      NAV_BUDDY2_LIVE_VIEW: ${{ matrix.live_view }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ matrix.live_view || 'locked' }}-${{ hashFiles('mix.lock') }}
+          restore-keys: mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ matrix.live_view || 'locked' }}-
+
+      # The lock pins the latest LiveView; resolve again for an older one.
+      - name: Unlock dependencies for the requested LiveView
+        if: matrix.live_view
+        run: mix deps.unlock --all
+
+      - run: mix deps.get
+
+      - name: Check formatting
+        if: matrix.lint
+        run: mix format --check-formatted
+
+      - run: mix compile --warnings-as-errors
+
+      - run: mix test
+
+      - name: JavaScript tests
+        if: matrix.lint
+        run: node --test assets/test/nav_buddy2.test.js
+
+      - name: Check for retired or vulnerable packages
+        if: matrix.lint
+        run: mix hex.audit

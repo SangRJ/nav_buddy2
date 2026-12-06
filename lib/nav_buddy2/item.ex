@@ -7,9 +7,10 @@ defmodule NavBuddy2.Item do
 
   ## Fields
 
-    * `:id` – unique identifier (atom or string, optional – auto-generated if nil)
+    * `:id` – optional identifier for your own use (not used for rendering)
     * `:label` – display text
-    * `:icon` – icon name atom (optional for children)
+    * `:icon` – icon name, a string such as `"hero-folder"` or an atom (optional);
+      children without one inherit their parent's icon in the command palette
     * `:to` – navigation path (nil for non-navigable group headings)
     * `:permission` – optional permission atom
     * `:badge` – badge text or count (rendered as daisyUI badge)
@@ -25,7 +26,7 @@ defmodule NavBuddy2.Item do
       %NavBuddy2.Item{
         id: :kitchen,
         label: "Kitchen",
-        icon: :check_circle,
+        icon: "hero-check-circle",
         children: [
           %NavBuddy2.Item{label: "Wash dishes", to: "/tasks/kitchen/wash"},
           %NavBuddy2.Item{label: "Clean sink", to: "/tasks/kitchen/sink"}
@@ -36,7 +37,7 @@ defmodule NavBuddy2.Item do
   @type t :: %__MODULE__{
           id: atom() | String.t() | nil,
           label: String.t(),
-          icon: atom() | nil,
+          icon: atom() | String.t() | nil,
           to: String.t() | nil,
           permission: atom() | nil,
           badge: String.t() | integer() | nil,

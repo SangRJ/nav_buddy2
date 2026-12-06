@@ -1,42 +1,35 @@
 defmodule NavBuddy2 do
   @moduledoc """
-  Permission-aware, multi-layout navigation engine for Phoenix LiveView.
+  Permission-aware, multi-layout navigation for Phoenix LiveView.
 
-  nav_buddy2 takes a single navigation definition and renders it as:
+  Define the navigation once as `NavBuddy2.Sidebar`, `NavBuddy2.Section` and
+  `NavBuddy2.Item` structs and render it with `NavBuddy2.Nav.nav/1`, which
+  shows it as:
 
-    - **Two-level sidebar** – icon rail + collapsible detail panel
-    - **Horizontal navbar** – top navigation bar with dropdowns
-    - **Mobile drawer** – slide-out drawer for small screens
-    - **Command palette** – ⌘K / Ctrl+K searchable overlay
+    - an icon rail with a collapsible detail panel (sidebar layout),
+    - a top bar with dropdown menus (horizontal layout),
+    - a slide-out drawer on small screens,
+    - a Cmd/Ctrl+K command palette.
 
-  ## Quick Start
-
-  ### 1. Define your navigation tree
+  ## Quick start
 
       defmodule MyAppWeb.Navigation do
-        alias NavBuddy2.{Sidebar, Section, Item}
+        alias NavBuddy2.{Item, Section, Sidebar}
 
         def sidebars do
           [
             %Sidebar{
-              id: :dashboard,
-              title: "Dashboard",
-              icon: :home,
-              position: :top,
+              id: :home,
+              title: "Home",
+              icon: "hero-home",
               sections: [
                 %Section{
                   title: "Overview",
                   items: [
-                    %Item{
-                      label: "Home",
-                      icon: :home,
-                      to: "/",
-                      exact: true
-                    },
+                    %Item{label: "Dashboard", icon: "hero-squares-2x2", to: "/", exact: true},
                     %Item{
                       label: "Analytics",
-                      icon: :chart_bar,
-                      to: "/analytics",
+                      icon: "hero-chart-bar",
                       permission: :view_analytics,
                       children: [
                         %Item{label: "Revenue", to: "/analytics/revenue"},
@@ -46,76 +39,33 @@ defmodule NavBuddy2 do
                   ]
                 }
               ]
-            },
-            %Sidebar{
-              id: :settings,
-              title: "Settings",
-              icon: :cog,
-              position: :bottom,
-              permission: :manage_settings,
-              sections: [
-                %Section{
-                  title: "Account",
-                  items: [
-                    %Item{label: "Profile", icon: :user, to: "/settings/profile"},
-                    %Item{label: "Security", icon: :shield, to: "/settings/security"}
-                  ]
-                }
-              ]
             }
           ]
         end
       end
 
-  ### 2. Configure icon renderer
-
-      # config/config.exs
-      config :nav_buddy2,
-        icon_renderer: &MyAppWeb.NavIcon.render/1
-
-  ### 3. Optionally configure permissions
-
-      config :nav_buddy2,
-        permission_resolver: MyApp.NavPermissions
-
-  ### 4. Use in your layout
+  Add `NavBuddy2.Hooks` to your `live_session` so `@current_path` stays up to
+  date, then render the nav in your layout:
 
       <NavBuddy2.Nav.nav
         sidebars={MyAppWeb.Navigation.sidebars()}
         current_user={@current_user}
         current_path={@current_path}
       >
-        <main class="p-6">
-          <%= @inner_content %>
-        </main>
+        <%= @inner_content %>
       </NavBuddy2.Nav.nav>
 
-  ### 5. Handle events in your LiveView
+  Finally add `@import "nav_buddy2";` to `app.css`, and the Alpine plugin and
+  `liveSocketDom()` to `app.js`. The README covers each step, permissions
+  (`NavBuddy2.PermissionResolver`), icons (`NavBuddy2.Icon`) and translation
+  (`NavBuddy2.Labels`).
 
-      def handle_event("nav_buddy2:switch_sidebar", %{"id" => id}, socket) do
-        {:noreply, assign(socket, :active_sidebar_id, String.to_existing_atom(id))}
-      end
+  ## Design principles
 
-  ## Alpine.js Setup
-
-  nav_buddy2 uses Alpine.js for client-side UI state (collapse, dropdowns,
-  layout persistence). Add the plugin to your `app.js`:
-
-      import NavBuddy2Plugin from "nav_buddy2/assets/nav_buddy2"
-      Alpine.plugin(NavBuddy2Plugin)
-
-  You also need the `@alpinejs/persist` plugin for layout preference persistence:
-
-      import persist from "@alpinejs/persist"
-      Alpine.plugin(persist)
-
-  ## Design Principles
-
-    1. One navigation tree, many renderers
-    2. Permissions resolved before rendering
-    3. Client-side UI state, server-side data state
-    4. No ownership of host concerns (icons, auth, JSON, DB)
-    5. Stable data contracts, composable renderers
+    1. One navigation tree, many renderers.
+    2. Permissions are resolved once, before rendering.
+    3. UI state lives on the client; data state lives on the server.
+    4. No ownership of host concerns (auth, icons, persistence).
   """
 
   alias NavBuddy2.{Sidebar, Section, Item}
@@ -152,10 +102,10 @@ defmodule NavBuddy2 do
       NavBuddy2.build([
         dashboard: [
           title: "Dashboard",
-          icon: :home,
+          icon: "hero-home",
           sections: [
             [title: "Main", items: [
-              [label: "Home", icon: :home, to: "/"]
+              [label: "Home", icon: "hero-home", to: "/"]
             ]]
           ]
         ]

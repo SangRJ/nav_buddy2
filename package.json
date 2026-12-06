@@ -1,0 +1,24 @@
+{
+  "name": "nav_buddy2",
+  "version": "0.4.0",
+  "description": "Alpine.js plugin and styles for the nav_buddy2 Phoenix LiveView navigation component",
+  "license": "MIT",
+  "type": "module",
+  "main": "./assets/nav_buddy2.js",
+  "module": "./assets/nav_buddy2.js",
+  "style": "./assets/nav_buddy2.css",
+  "scripts": {
+    "test": "node --test assets/test/nav_buddy2.test.js"
+  },
+  "files": [
+    "assets/nav_buddy2.js",
+    "assets/nav_buddy2.css"
+  ],
+  "peerDependencies": {
+    "alpinejs": "^3.13.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SangRJ/nav_buddy2.git"
+  }
+}

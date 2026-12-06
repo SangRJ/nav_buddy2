@@ -1,7 +1,10 @@
 defmodule NavBuddy2.MixProject do
   use Mix.Project
 
-  @version "0.3.0"
+  @version "0.4.0"
+
+  # CI overrides this to test the lowest supported LiveView (see .github/workflows/ci.yml).
+  @live_view_requirement System.get_env("NAV_BUDDY2_LIVE_VIEW", "~> 0.20.17 or ~> 1.0")
   @source_url "https://github.com/SangRJ/nav_buddy2"
 
   def project do
@@ -27,9 +30,15 @@ defmodule NavBuddy2.MixProject do
 
   defp deps do
     [
-      {:phoenix_live_view, ">= 0.20.0"},
+      {:phoenix_live_view, @live_view_requirement},
+      {:lazy_html, ">= 0.1.0", only: :test},
       {:ex_doc, "~> 0.30", only: :dev, runtime: false}
-    ]
+    ] ++ old_live_view_test_deps()
+  end
+
+  # LiveView 0.20's test helpers parse HTML with Floki (1.x uses LazyHTML).
+  defp old_live_view_test_deps do
+    if System.get_env("NAV_BUDDY2_LIVE_VIEW"), do: [{:floki, ">= 0.30.0", only: :test}], else: []
   end
 
   defp description do
@@ -46,15 +55,23 @@ defmodule NavBuddy2.MixProject do
       links: %{
         "GitHub" => @source_url
       },
-      files: ~w(lib assets .formatter.exs mix.exs README.md LICENSE),
+      files:
+        ~w(lib assets/nav_buddy2.js assets/nav_buddy2.css package.json .formatter.exs mix.exs README.md CHANGELOG.md LICENSE),
       maintainers: ["Sang Rogers"]
     ]
   end
 
   defp docs do
     [
-      main: "NavBuddy2",
-      extras: ["README.md"]
+      main: "readme",
+      source_ref: "v#{@version}",
+      extras: ["README.md", "CHANGELOG.md"],
+      groups_for_modules: [
+        Components: [NavBuddy2.Nav, NavBuddy2.Icon],
+        "Navigation tree": [NavBuddy2.Sidebar, NavBuddy2.Section, NavBuddy2.Item],
+        Integration: [NavBuddy2.Hooks, NavBuddy2.Labels, NavBuddy2.PermissionResolver],
+        Internals: [NavBuddy2.Active, NavBuddy2.Permissions, NavBuddy2.Resolver]
+      ]
     ]
   end
 end

@@ -1,313 +1,263 @@
 defmodule NavBuddy2.Renderer.Sidebar do
   @moduledoc """
-  Renders the Level 2+3 detail sidebar panel.
+  Renders the detail panel next to the icon rail (desktop sidebar layout).
 
-  This is the collapsible sidebar that displays sections and items
-  for the currently active icon rail entry. Features:
+  Every sidebar is rendered as its own `<nav>`; the client shows the one whose
+  `data-nb2-sidebar` equals `$store.nav.activeSidebarId` and hides the rest, so
+  switching sidebars needs no server round trip. A single filter input is shared
+  by all sidebars and filters rows by their `data-nb2-search` text.
 
-    - Collapsible width (w-72 → w-16) with smooth soft-spring transitions
-    - Section headings that hide when collapsed
-    - Expandable/collapsible menu items with children
-    - Search input
-    - daisyUI theming (adapts to any theme)
-    - Client-side active state tracking (no re-renders on navigation!)
-    - Alpine.js animations
+  Items with children use a local disclosure (link plus a separate toggle button
+  when the item has a link, a single button otherwise), at any depth.
+
+  Expects `sidebars` already permission-filtered by `NavBuddy2.Nav`. Internal:
+  the public API is `NavBuddy2.Nav.nav/1`.
   """
 
   use Phoenix.Component
 
-  alias NavBuddy2.{Resolver, Icon, Active}
+  alias NavBuddy2.{Icon, Labels}
+  alias NavBuddy2.Renderer.Shared
 
-  attr(:sidebars, :list,
-    required: true,
-    doc: "List of sidebar structs (usually filtered to active)"
-  )
-
-  attr(:current_user, :any, required: true, doc: "Current user for permission filtering")
-
-  attr(:current_path, :string,
-    required: true,
-    doc: "Current route path (used for initial render only)"
-  )
-
-  attr(:collapsed, :boolean, default: false, doc: "Initial collapsed state")
-  attr(:searchable, :boolean, default: true, doc: "Show search input")
-  attr(:class, :string, default: "", doc: "Additional CSS classes")
+  attr(:id, :string, required: true)
+  attr(:sidebars, :list, required: true)
+  attr(:active_sidebar_id, :string, default: "")
+  attr(:current_path, :string, default: nil)
+  attr(:searchable, :boolean, default: true)
+  attr(:labels, :map, default: NavBuddy2.Labels.defaults())
+  attr(:class, :any, default: nil)
+  attr(:footer, :list, default: [])
 
   def render(assigns) do
-    sidebars =
-      assigns.sidebars
-      |> Enum.map(&Resolver.filter_sidebar(&1, assigns.current_user))
-
-    assigns = assign(assigns, :sidebars, sidebars)
-
     ~H"""
     <aside
-      x-data="{
-        search: '',
-        expanded: new Set()
-      }"
-      x-show="!$store.nav.sidebarCollapsed"
-      x-transition:enter="transition ease-out duration-300"
-      x-transition:enter-start="opacity-0 -translate-x-full"
-      x-transition:enter-end="opacity-100 translate-x-0"
-      x-transition:leave="transition ease-in duration-200"
-      x-transition:leave-start="opacity-100 translate-x-0"
-      x-transition:leave-end="opacity-0 -translate-x-full"
-      class={[
-        "w-60 bg-base-100 border-r border-base-300 flex flex-col shrink-0 overflow-hidden sticky top-0 h-screen",
-        @class
-      ]}
-      style="transition-timing-function: cubic-bezier(0.25, 1.1, 0.4, 1)"
+      id={Shared.dom_id(@id, ["panel"])}
+      class={["nb2-panel h-full bg-base-100 border-r border-base-300 overflow-hidden", @class]}
+      aria-label={Labels.t(@labels, :section_navigation)}
     >
-      <%= for sidebar <- @sidebars do %>
-        <%!-- Header with title --%>
-        <div class="flex items-center px-2 pt-4 pb-2 shrink-0">
-          <div class="px-2">
-            <h2 class="text-lg font-semibold text-base-content truncate">
-              <%= sidebar.title %>
-            </h2>
-          </div>
+      <div x-data="nb2Filter" class="flex flex-col h-full">
+        <div :if={@searchable} class="px-3 pt-3 shrink-0">
+          <label class="input input-sm w-full flex items-center gap-2">
+            <Icon.icon name="hero-magnifying-glass" class="size-4 opacity-50" />
+            <input
+              type="search"
+              x-model="search"
+              placeholder={Labels.t(@labels, :filter_placeholder)}
+              aria-label={Labels.t(@labels, :filter)}
+              x-on:keydown.escape="search = ''"
+              class="grow"
+            />
+          </label>
         </div>
 
-        <%!-- Search --%>
-        <%= if @searchable do %>
-          <.search_input />
-        <% end %>
+        <.sidebar_nav
+          :for={{sidebar, si} <- Enum.with_index(@sidebars)}
+          id={@id}
+          sidebar={sidebar}
+          index={si}
+          active_sidebar_id={@active_sidebar_id}
+          current_path={@current_path}
+          labels={@labels}
+        />
 
-        <%!-- Scrollable nav content --%>
-        <nav class="flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4 space-y-1">
-          <%= for {section, section_idx} <- Enum.with_index(sidebar.sections) do %>
-            <.section
-              section={section}
-              section_idx={section_idx}
-              sidebar_id={sidebar.id}
-              current_path={@current_path}
-            />
-          <% end %>
-        </nav>
-      <% end %>
+        <div :if={@footer != []} class="shrink-0 border-t border-base-300 p-3">
+          <%= render_slot(@footer) %>
+        </div>
+      </div>
     </aside>
     """
   end
 
-  # Search
+  attr(:id, :string, required: true)
+  attr(:sidebar, :map, required: true)
+  attr(:index, :integer, required: true)
+  attr(:active_sidebar_id, :string, required: true)
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, required: true)
 
-  defp search_input(assigns) do
-    ~H"""
-    <div class="px-2 pb-2 shrink-0">
-      <label class="input input-sm input-bordered flex items-center gap-2 bg-base-200">
-        <Icon.icon name={:magnifying_glass} class="w-4 h-4 opacity-50" />
-        <input
-          type="text"
-          placeholder="Search..."
-          class="grow bg-transparent border-none focus:outline-none text-sm"
-          x-model="search"
-        />
-      </label>
-    </div>
-    """
-  end
-
-  # Section (Level 2)
-
-  attr(:section, :any, required: true)
-  attr(:section_idx, :integer, required: true)
-  attr(:sidebar_id, :any, required: true)
-  attr(:current_path, :string, required: true)
-
-  defp section(assigns) do
-    ~H"""
-    <div class="pt-2">
-      <%!-- Section title --%>
-      <%= if @section.title do %>
-        <div class="px-3 py-2">
-          <span class="text-xs font-medium uppercase tracking-wider text-base-content/50">
-            <%= @section.title %>
-          </span>
-        </div>
-      <% end %>
-
-      <%!-- Items --%>
-      <div class="space-y-0.5">
-        <%= for {item, item_idx} <- Enum.with_index(@section.items) do %>
-          <.nav_item
-            item={item}
-            item_key={"#{@sidebar_id}-#{@section_idx}-#{item_idx}"}
-            current_path={@current_path}
-          />
-        <% end %>
-      </div>
-    </div>
-    """
-  end
-
-  # Nav Item (Level 3) - Uses client-side active tracking
-
-  attr(:item, :any, required: true)
-  attr(:item_key, :string, required: true)
-  attr(:current_path, :string, required: true)
-
-  defp nav_item(assigns) do
-    has_children? = assigns.item.children != []
-
-    # Calculate active state server-side
-    active? = Active.active?(assigns.item, assigns.current_path)
-
-    # Check if any child is active (for parent highlighting/expansion)
-    child_active? =
-      has_children? && Enum.any?(assigns.item.children, &Active.active?(&1, assigns.current_path))
+  defp sidebar_nav(assigns) do
+    sidebar_id = to_string(assigns.sidebar.id)
+    base = Shared.dom_id(assigns.id, ["panel", assigns.index])
+    all_items = Enum.flat_map(assigns.sidebar.sections, & &1.items)
 
     assigns =
       assigns
-      |> assign(:has_children?, has_children?)
-      |> assign(:active?, active?)
-      |> assign(:child_active?, child_active?)
-      |> assign(:item_path, assigns.item.to)
+      |> assign(:sidebar_id, sidebar_id)
+      |> assign(:base, base)
+      |> assign(:title_id, base <> "-title")
+      |> assign(:all_search, Shared.search_text_for(all_items))
 
     ~H"""
-    <div
-      x-data={"{
-        get isOpen() { return expanded.has('#{@item_key}') }
-      }"}
-      x-init={"if (#{@child_active?}) expanded.add('#{@item_key}')"}
-      x-show={"search === '' || '#{String.downcase(@item.label)}'.includes(search.toLowerCase())"}
+    <nav
+      data-nb2-sidebar={@sidebar_id}
+      aria-labelledby={@title_id}
+      hidden={@sidebar_id != @active_sidebar_id}
+      x-bind:hidden="$store.nav.activeSidebarId !== $el.dataset.nb2Sidebar"
+      class="flex flex-col min-h-0 flex-1"
     >
-      <%!-- Parent item row --%>
-      <div
-        class={[
-          "group flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer select-none transition-all duration-300",
-          if(@active? || @child_active?, do: "bg-primary/10 text-primary", else: "text-base-content hover:bg-base-200")
-        ]}
-        style="transition-timing-function: cubic-bezier(0.25, 1.1, 0.4, 1)"
-      >
-        <%= if @item.to do %>
-          <.link
-            navigate={@item.to}
-            class="flex items-center gap-3 w-full min-w-0"
-            {if @item.target, do: [target: @item.target], else: []}
-          >
-            <.item_content
-              item={@item}
-              has_children?={@has_children?}
-              item_key={@item_key}
-              active?={@active?}
-              child_active?={@child_active?}
-            />
-          </.link>
-        <% else %>
-          <div
-            class="flex items-center gap-3 w-full min-w-0"
-            x-on:click={"
-              if (expanded.has('#{@item_key}')) {
-                expanded.delete('#{@item_key}');
-              } else {
-                expanded.add('#{@item_key}');
-              }
-              expanded = new Set(expanded);
-            "}
-          >
-            <.item_content
-              item={@item}
-              has_children?={@has_children?}
-              item_key={@item_key}
-              active?={@active?}
-              child_active?={@child_active?}
-            />
-          </div>
-        <% end %>
-      </div>
-
-      <%!-- Children --%>
-      <%= if @has_children? do %>
+      <h2 id={@title_id} class="px-4 pt-4 pb-2 text-lg font-semibold truncate shrink-0">
+        <%= @sidebar.title %>
+      </h2>
+      <div class="flex-1 overflow-y-auto px-2 pb-4">
         <div
-          x-show={"expanded.has('#{@item_key}')"}
-          x-collapse
-          class="ml-4 mt-0.5 space-y-0.5 border-l-2 border-base-300 pl-3"
+          :for={{section, sec_i} <- Enum.with_index(@sidebar.sections)}
+          data-nb2-search={Shared.search_text_for(section.items)}
+          x-show="matches($el.dataset.nb2Search)"
+          class="mb-3"
         >
-          <%= for child <- @item.children do %>
-            <.child_item child={child} current_path={@current_path} />
-          <% end %>
+          <h3 :if={section.title} class="px-2 pt-2 pb-1 text-xs font-semibold text-base-content/60">
+            <%= section.title %>
+          </h3>
+          <ul class="space-y-0.5">
+            <.item_row
+              :for={{item, item_i} <- Enum.with_index(section.items)}
+              item={item}
+              base={@base <> "-" <> to_string(sec_i)}
+              path={[item_i]}
+              current_path={@current_path}
+              labels={@labels}
+            />
+          </ul>
         </div>
-      <% end %>
-    </div>
+        <p
+          data-nb2-search={@all_search}
+          x-show="filtering && !matches($el.dataset.nb2Search)"
+          x-cloak
+          class="px-4 py-6 text-sm text-base-content/60"
+        >
+          <%= Labels.t(@labels, :no_results) %>
+        </p>
+      </div>
+    </nav>
     """
   end
 
-  attr(:item, :any, required: true)
-  attr(:has_children?, :boolean, required: true)
-  attr(:item_key, :string, required: true)
-  attr(:active?, :boolean, required: true)
-  attr(:child_active?, :boolean, required: true)
+  attr(:item, :map, required: true)
+  attr(:base, :string, required: true)
+  attr(:path, :list, required: true)
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, required: true)
 
-  defp item_content(assigns) do
-    ~H"""
-    <%!-- Icon --%>
-    <%= if @item.icon do %>
-      <span class="shrink-0">
-        <Icon.icon
-          name={@item.icon}
-          class={[
-            "w-5 h-5 transition-colors duration-200",
-            if(@active? || @child_active?, do: "text-primary", else: "text-base-content/70 group-hover:text-base-content")
-          ]}
-        />
-      </span>
-    <% end %>
+  defp item_row(assigns) do
+    item = assigns.item
+    item_id = assigns.base <> "-" <> Enum.join(assigns.path, "-")
 
-    <%!-- Label --%>
-    <span class="flex-1 truncate text-sm">
-      <%= @item.label %>
-    </span>
-
-    <%!-- Badge --%>
-    <%= if @item.badge do %>
-      <span class={["badge badge-sm", @item.badge_class || "badge-ghost"]}>
-        <%= @item.badge %>
-      </span>
-    <% end %>
-
-    <%!-- Chevron for items with children --%>
-    <%= if @has_children? do %>
-      <span
-        class="shrink-0 transition-transform duration-200"
-        x-bind:class={"expanded.has('#{@item_key}') ? 'rotate-180' : ''"}
-      >
-        <Icon.icon name={:chevron_down} class="w-4 h-4 opacity-50" />
-      </span>
-    <% end %>
-    """
-  end
-
-  # Child Item (deepest level) - Uses server-side active tracking
-
-  attr(:child, :any, required: true)
-  attr(:current_path, :string, required: true)
-
-  defp child_item(assigns) do
-    active? = Active.active?(assigns.child, assigns.current_path)
-    assigns = assign(assigns, :active?, active?)
+    assigns =
+      assigns
+      |> assign(:active?, Shared.active?(item, assigns.current_path))
+      |> assign(:current?, Shared.current?(item, assigns.current_path))
+      |> assign(:open?, Shared.open?(item, assigns.current_path))
+      |> assign(:children_id, item_id <> "-children")
+      |> assign(:has_children?, item.children != [])
+      |> assign(:has_link?, is_binary(item.to))
 
     ~H"""
-    <div>
-      <%= if @child.to do %>
-        <div class={[
-          "rounded-md transition-colors duration-200",
-          if(@active?, do: "bg-primary/10 text-primary font-medium", else: "text-base-content/70 hover:bg-base-200 hover:text-base-content")
-        ]}>
-          <.link
-            navigate={@child.to}
-            class="block px-3 py-1.5 rounded-md text-sm text-inherit"
+    <li data-nb2-search={Shared.search_text(@item)} x-show="matches($el.dataset.nb2Search)">
+      <%= cond do %>
+        <% @has_children? -> %>
+          <div x-data="{ open: $el.dataset.nb2Open === 'true' }" data-nb2-open={to_string(@open?)}>
+            <%= if @has_link? do %>
+              <div class={[
+                "flex items-center rounded-lg min-h-9",
+                Shared.row_class(@active?)
+              ]}>
+                <Shared.nav_link
+                  item={@item}
+                  current={@current?}
+                  labels={@labels}
+                  class="flex flex-1 min-w-0 items-center gap-2 px-2 py-1.5 text-sm"
+                >
+                  <.row_content item={@item} />
+                </Shared.nav_link>
+                <.toggle_button item={@item} open?={@open?} children_id={@children_id} labels={@labels} />
+              </div>
+            <% else %>
+              <button
+                type="button"
+                class={[
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 min-h-9 text-sm text-left",
+                  Shared.row_class(@active?)
+                ]}
+                aria-expanded={to_string(@open?)}
+                x-bind:aria-expanded="String(open || filtering)"
+                aria-controls={@children_id}
+                x-on:click="open = !open"
+              >
+                <.row_content item={@item} />
+                <Icon.icon name="hero-chevron-down" class="size-4 shrink-0 nb2-chevron" />
+              </button>
+            <% end %>
+            <div
+              id={@children_id}
+              class="nb2-collapse"
+              data-open={to_string(@open?)}
+              x-bind:data-open="String(open || filtering)"
+              inert={!@open?}
+              x-bind:inert="!(open || filtering)"
+            >
+              <div>
+                <ul class="ml-4 mt-0.5 pl-2 border-l border-base-300 space-y-0.5">
+                  <.item_row
+                    :for={{child, i} <- Enum.with_index(@item.children)}
+                    item={child}
+                    base={@base}
+                    path={@path ++ [i]}
+                    current_path={@current_path}
+                    labels={@labels}
+                  />
+                </ul>
+              </div>
+            </div>
+          </div>
+        <% @has_link? -> %>
+          <Shared.nav_link
+            item={@item}
+            current={@current?}
+            labels={@labels}
+            class={[
+              "flex items-center gap-2 rounded-lg px-2 py-1.5 min-h-9 text-sm",
+              Shared.row_class(@active?)
+            ]}
           >
-            <%= @child.label %>
-          </.link>
-        </div>
-      <% else %>
-        <span class="block px-3 py-1.5 text-sm text-base-content/70">
-          <%= @child.label %>
-        </span>
+            <.row_content item={@item} />
+          </Shared.nav_link>
+        <% true -> %>
+          <span class="flex items-center gap-2 px-2 py-1.5 min-h-9 text-sm text-base-content/70">
+            <.row_content item={@item} />
+          </span>
       <% end %>
-    </div>
+    </li>
+    """
+  end
+
+  attr(:item, :map, required: true)
+
+  defp row_content(assigns) do
+    ~H"""
+    <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+    <span class="flex-1 min-w-0 truncate" title={@item.label}><%= @item.label %></span>
+    <Shared.badge item={@item} />
+    """
+  end
+
+  attr(:item, :map, required: true)
+  attr(:open?, :boolean, required: true)
+  attr(:children_id, :string, required: true)
+  attr(:labels, :map, required: true)
+
+  defp toggle_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="shrink-0 grid place-items-center size-9 rounded-lg hover:bg-base-300/60"
+      aria-label={Labels.t(@labels, :toggle_children, @item.label)}
+      aria-expanded={to_string(@open?)}
+      x-bind:aria-expanded="String(open || filtering)"
+      aria-controls={@children_id}
+      x-on:click="open = !open"
+    >
+      <Icon.icon name="hero-chevron-down" class="size-4 nb2-chevron" />
+    </button>
     """
   end
 end

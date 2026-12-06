@@ -1,51 +1,62 @@
 defmodule NavBuddy2.Renderer.MobileDrawer do
   @moduledoc """
-  Renders a mobile-friendly drawer overlay for navigation.
+  Slide-out navigation dialog for small screens.
 
-  Uses daisyUI drawer + Alpine.js for smooth open/close.
-  Listens for the `nav-buddy2:toggle-mobile-drawer` event
-  dispatched by the horizontal navbar's hamburger button.
+  Renders the full navigation tree (every sidebar, section and item, with
+  children at any depth) in a modal dialog. It is opened by the top bar
+  hamburger, which dispatches the `nav-buddy2:toggle-mobile-drawer` window
+  event and points `aria-controls` at the dialog id (`<id>-drawer`).
 
-  The drawer renders the full navigation tree in a vertical
-  accordion layout optimized for touch interactions.
+  The dialog traps focus while open, locks page scroll, closes on Escape, on
+  backdrop click, on the close button, when a link is followed and when a
+  LiveView page load starts.
+
+  It expects `sidebars` that are already permission-filtered by
+  `NavBuddy2.Nav`; it does not filter anything itself.
   """
 
   use Phoenix.Component
 
-  alias NavBuddy2.{Resolver, Active, Icon}
+  alias NavBuddy2.{Icon, Labels}
+  alias NavBuddy2.Renderer.Shared
 
-  attr(:sidebars, :list, required: true, doc: "Full list of NavBuddy2.Sidebar structs")
-  attr(:current_user, :any, required: true, doc: "Current user for permission filtering")
-  attr(:current_path, :string, required: true, doc: "Current route path")
-  attr(:class, :string, default: "", doc: "Additional CSS classes")
+  attr(:id, :string, required: true)
+  attr(:sidebars, :list, required: true)
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, default: NavBuddy2.Labels.defaults())
+  attr(:class, :any, default: nil)
+  attr(:logo, :any, default: nil)
+  attr(:brand, :list, default: [])
 
   def render(assigns) do
-    sidebars = Resolver.filter(assigns.sidebars, assigns.current_user)
-    assigns = assign(assigns, :filtered_sidebars, sidebars)
+    assigns = assign(assigns, :drawer_id, Shared.dom_id(assigns.id, ["drawer"]))
 
     ~H"""
     <div
-      x-data="{ drawerOpen: false }"
-      x-on:nav-buddy2:toggle-mobile-drawer.window="drawerOpen = !drawerOpen"
-      x-on:keydown.escape.window="drawerOpen = false"
+      x-data="{ open: false }"
+      x-on:nav-buddy2:toggle-mobile-drawer.window="open = !open"
+      x-on:nav-buddy2:close-drawer="open = false"
+      x-on:phx:page-loading-start.window="open = false"
     >
-      <%!-- Backdrop --%>
       <div
-        x-show="drawerOpen"
-        x-transition:enter="transition ease-out duration-300"
-        x-transition:enter-start="opacity-0"
-        x-transition:enter-end="opacity-100"
-        x-transition:leave="transition ease-in duration-200"
-        x-transition:leave-start="opacity-100"
-        x-transition:leave-end="opacity-0"
+        x-show="open"
+        x-cloak
+        x-transition.opacity
         class="fixed inset-0 z-40 bg-black/50"
-        x-on:click="drawerOpen = false"
-        style="display: none;"
-      ></div>
+        x-on:click="open = false"
+        aria-hidden="true"
+      >
+      </div>
 
-      <%!-- Drawer panel --%>
       <div
-        x-show="drawerOpen"
+        id={@drawer_id}
+        role="dialog"
+        aria-modal="true"
+        aria-label={Labels.t(@labels, :mobile_navigation)}
+        x-show="open"
+        x-cloak
+        x-nb2-trap.noscroll="open"
+        x-on:keydown.escape.prevent.stop="open = false"
         x-transition:enter="transition ease-out duration-300"
         x-transition:enter-start="-translate-x-full"
         x-transition:enter-end="translate-x-0"
@@ -56,171 +67,169 @@ defmodule NavBuddy2.Renderer.MobileDrawer do
           "fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] bg-base-100 shadow-2xl flex flex-col",
           @class
         ]}
-        style="display: none;"
       >
-        <%!-- Drawer header --%>
-        <div class="flex items-center justify-between p-4 border-b border-base-300">
-          <div class="flex items-center gap-2">
-            <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-              <span class="text-primary-content text-sm font-bold">N</span>
-            </div>
-            <span class="font-semibold text-base-content">Navigation</span>
+        <div class="flex items-center justify-between gap-2 p-3 border-b border-base-300">
+          <div class="flex items-center gap-2 min-w-0">
+            <%= cond do %>
+              <% @brand != [] -> %>
+                <%= render_slot(@brand) %>
+              <% @logo -> %>
+                <%= @logo %>
+              <% true -> %>
+                <span class="size-8 rounded-lg bg-primary text-primary-content grid place-items-center text-xs font-bold">NB</span>
+            <% end %>
           </div>
           <button
             type="button"
-            class="btn btn-ghost btn-sm btn-square"
-            x-on:click="drawerOpen = false"
+            class="btn btn-ghost btn-square size-10"
+            aria-label={Labels.t(@labels, :close_menu)}
+            data-nb2-autofocus
+            x-on:click="open = false"
           >
-            <Icon.icon name={:x_mark} class="w-5 h-5" />
+            <Icon.icon name="hero-x-mark" class="size-5" />
           </button>
         </div>
 
-        <%!-- Scrollable content --%>
-        <div
-          class="flex-1 overflow-y-auto p-4 space-y-4"
-          x-data="{ expanded: new Set() }"
+        <nav
+          aria-label={Labels.t(@labels, :mobile_navigation)}
+          class="flex-1 overflow-y-auto p-3 space-y-5"
         >
-          <%= for sidebar <- @filtered_sidebars do %>
-            <div class="space-y-2">
-              <%!-- Sidebar heading --%>
-              <h3 class="text-xs font-semibold uppercase tracking-wider text-base-content/50 px-2">
-                <span class="flex items-center gap-2">
-                  <Icon.icon name={sidebar.icon} class="w-4 h-4" />
-                  <%= sidebar.title %>
-                </span>
+          <div :for={{sidebar, si} <- Enum.with_index(@sidebars)}>
+            <h2 class="flex items-center gap-2 px-2 mb-1 text-xs font-semibold text-base-content/60">
+              <Icon.icon :if={sidebar.icon} name={sidebar.icon} class="size-4 shrink-0" />
+              <span><%= sidebar.title %></span>
+            </h2>
+
+            <div :for={{section, ci} <- Enum.with_index(sidebar.sections)} class="mb-2">
+              <h3
+                :if={section.title}
+                class="px-2 pt-2 pb-1 text-xs font-medium text-base-content/50"
+              >
+                <%= section.title %>
               </h3>
-
-              <%= for section <- sidebar.sections do %>
-                <div class="space-y-0.5">
-                  <%= if section.title do %>
-                    <p class="px-3 py-1 text-xs font-medium text-base-content/40 uppercase tracking-wide">
-                      <%= section.title %>
-                    </p>
-                  <% end %>
-
-                  <%= for {item, item_idx} <- Enum.with_index(section.items) do %>
-                    <.drawer_item
-                      item={item}
-                      item_key={"drawer-#{sidebar.id}-#{item_idx}"}
-                      current_path={@current_path}
-                    />
-                  <% end %>
-                </div>
-              <% end %>
+              <ul class="space-y-0.5">
+                <.tree_item
+                  :for={{item, ii} <- Enum.with_index(section.items)}
+                  item={item}
+                  path={[si, ci, ii]}
+                  base={@id}
+                  current_path={@current_path}
+                  labels={@labels}
+                />
+              </ul>
             </div>
-
-            <div class="divider my-1"></div>
-          <% end %>
-        </div>
+          </div>
+        </nav>
       </div>
     </div>
     """
   end
 
-  attr(:item, :any, required: true)
-  attr(:item_key, :string, required: true)
-  attr(:current_path, :string, required: true)
+  attr(:item, :map, required: true)
+  attr(:path, :list, required: true)
+  attr(:base, :string, required: true)
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, required: true)
 
-  defp drawer_item(assigns) do
-    active? = Active.active?(assigns.item, assigns.current_path)
-    has_children? = assigns.item.children != []
+  defp tree_item(assigns) do
+    item = assigns.item
 
     assigns =
       assigns
-      |> assign(:active?, active?)
-      |> assign(:has_children?, has_children?)
+      |> assign(:current?, Shared.current?(item, assigns.current_path))
+      |> assign(:active?, Shared.active?(item, assigns.current_path))
+      |> assign(:open?, Shared.open?(item, assigns.current_path))
+      |> assign(:has_children?, item.children != [])
+      |> assign(:children_id, Shared.dom_id(assigns.base, ["drawer", "children" | assigns.path]))
 
     ~H"""
-    <div>
-      <div class={[
-        "flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer select-none transition-colors",
-        @active? && "bg-primary/10 text-primary",
-        !@active? && "text-base-content hover:bg-base-200"
-      ]}>
-        <%= if @item.to do %>
-          <div x-on:click="drawerOpen = false">
-            <.link navigate={@item.to} class="flex items-center gap-3 w-full">
-            <%= if @item.icon do %>
-              <Icon.icon name={@item.icon} class="w-5 h-5" />
-            <% end %>
-            <span class="flex-1 text-sm"><%= @item.label %></span>
-            <%= if @item.badge do %>
-              <span class={["badge badge-sm", @item.badge_class || "badge-ghost"]}>
-                <%= @item.badge %>
-              </span>
-            <% end %>
-          </.link>
-          </div>
-        <% else %>
-          <div
-            class="flex items-center gap-3 w-full"
-            x-on:click={"
-              if (expanded.has('#{@item_key}')) {
-                expanded.delete('#{@item_key}');
-              } else {
-                expanded.add('#{@item_key}');
-              }
-              expanded = new Set(expanded);
-            "}
-          >
-            <%= if @item.icon do %>
-              <Icon.icon name={@item.icon} class="w-5 h-5" />
-            <% end %>
-            <span class="flex-1 text-sm"><%= @item.label %></span>
-            <%= if @has_children? do %>
-              <span
-                class="transition-transform duration-200"
-                x-bind:class={"expanded.has('#{@item_key}') ? 'rotate-180' : ''"}
+    <li data-nb2-search={Shared.search_text(@item)}>
+      <%= cond do %>
+        <% @has_children? -> %>
+          <div x-data="{ open: $el.dataset.nb2Open === 'true' }" data-nb2-open={to_string(@open?)}>
+            <%= if @item.to do %>
+              <div class="flex items-center gap-1">
+                <Shared.nav_link
+                  item={@item}
+                  current={@current?}
+                  labels={@labels}
+                  class={["flex flex-1 min-w-0 items-center gap-3 min-h-10 px-3 rounded-lg text-sm" | Shared.row_class(@active?)]}
+                  x-on:click="$dispatch('nav-buddy2:close-drawer')"
+                >
+                  <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+                  <span class="flex-1 truncate"><%= @item.label %></span>
+                  <Shared.badge item={@item} />
+                </Shared.nav_link>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-square size-10 shrink-0"
+                  aria-label={Labels.t(@labels, :toggle_children, @item.label)}
+                  aria-expanded={to_string(@open?)}
+                  x-bind:aria-expanded="String(open)"
+                  aria-controls={@children_id}
+                  x-on:click="open = !open"
+                >
+                  <Icon.icon name="hero-chevron-down" class="size-4 nb2-chevron" />
+                </button>
+              </div>
+            <% else %>
+              <button
+                type="button"
+                class={["flex w-full items-center gap-3 min-h-10 px-3 rounded-lg text-sm text-left" | Shared.row_class(@active?)]}
+                aria-label={Labels.t(@labels, :toggle_children, @item.label)}
+                aria-expanded={to_string(@open?)}
+                x-bind:aria-expanded="String(open)"
+                aria-controls={@children_id}
+                x-on:click="open = !open"
               >
-                <Icon.icon name={:chevron_down} class="w-4 h-4 opacity-50" />
-              </span>
+                <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+                <span class="flex-1 truncate"><%= @item.label %></span>
+                <Shared.badge item={@item} />
+                <Icon.icon name="hero-chevron-down" class="size-4 shrink-0 nb2-chevron" />
+              </button>
             <% end %>
+            <div
+              id={@children_id}
+              class="nb2-collapse"
+              data-open={to_string(@open?)}
+              x-bind:data-open="String(open)"
+              inert={!@open?}
+              x-bind:inert="!open"
+            >
+              <div>
+                <ul class="ml-4 pl-2 border-l border-base-300 space-y-0.5">
+                  <.tree_item
+                    :for={{child, idx} <- Enum.with_index(@item.children)}
+                    item={child}
+                    path={@path ++ [idx]}
+                    base={@base}
+                    current_path={@current_path}
+                    labels={@labels}
+                  />
+                </ul>
+              </div>
+            </div>
           </div>
-        <% end %>
-      </div>
-
-      <%!-- Children --%>
-      <%= if @has_children? do %>
-        <div
-          x-show={"expanded.has('#{@item_key}')"}
-          x-collapse
-          class="ml-6 mt-0.5 space-y-0.5 border-l-2 border-base-300 pl-3"
-        >
-          <%= for child <- @item.children do %>
-            <.drawer_child child={child} current_path={@current_path} />
-          <% end %>
-        </div>
+        <% @item.to -> %>
+          <Shared.nav_link
+            item={@item}
+            current={@current?}
+            labels={@labels}
+            class={["flex items-center gap-3 min-h-10 px-3 rounded-lg text-sm" | Shared.row_class(@active?)]}
+            x-on:click="$dispatch('nav-buddy2:close-drawer')"
+          >
+            <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+            <span class="flex-1 truncate"><%= @item.label %></span>
+            <Shared.badge item={@item} />
+          </Shared.nav_link>
+        <% true -> %>
+          <span class="flex items-center gap-3 min-h-10 px-3 text-sm text-base-content/60">
+            <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+            <span class="flex-1 truncate"><%= @item.label %></span>
+            <Shared.badge item={@item} />
+          </span>
       <% end %>
-    </div>
-    """
-  end
-
-  attr(:child, :any, required: true)
-  attr(:current_path, :string, required: true)
-
-  defp drawer_child(assigns) do
-    active? = Active.active?(assigns.child, assigns.current_path)
-    assigns = assign(assigns, :active?, active?)
-
-    ~H"""
-    <%= if @child.to do %>
-      <div x-on:click="drawerOpen = false">
-        <.link
-          navigate={@child.to}
-          class={[
-            "block px-3 py-2 rounded-md text-sm transition-colors",
-            @active? && "bg-primary/10 text-primary font-medium",
-            !@active? && "text-base-content/70 hover:bg-base-200 hover:text-base-content"
-          ]}
-        >
-          <%= @child.label %>
-        </.link>
-      </div>
-    <% else %>
-      <span class="block px-3 py-2 text-sm text-base-content/70">
-        <%= @child.label %>
-      </span>
-    <% end %>
+    </li>
     """
   end
 end

@@ -2,7 +2,7 @@
 
 All notable changes to NavBuddy2 will be documented in this file.
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-06
 
 A rewrite of the rendering layer: content renders once, layouts switch with
 CSS, UI state lives on the client, and every renderer is accessible.

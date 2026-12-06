@@ -1,0 +1,135 @@
+/*
+ * NavBuddy2 styles for Tailwind CSS v4 + daisyUI 5.
+ *
+ * Import it from your app.css, after `@import "tailwindcss"`:
+ *
+ *   @import "nav_buddy2";                                  (Phoenix 1.8: NODE_PATH includes deps)
+ *   @import "../../deps/nav_buddy2/assets/nav_buddy2.css"; (any setup)
+ *
+ * It tells Tailwind to scan the library's templates, so you do not need an
+ * @source line or a safelist for the library's own classes and icons.
+ */
+
+@source "../lib";
+
+/* Hide Alpine-controlled popups (palette, drawer, flyouts) until Alpine starts. */
+[x-cloak] {
+  display: none !important;
+}
+
+.nb2 {
+  --nb2-panel-width: 15rem;
+  --nb2-ease: cubic-bezier(0.25, 1.1, 0.4, 1);
+}
+
+/* ---------------------------------------------------------------------------
+ * Layout switching. The root carries data-nb2-layout ("sidebar" or
+ * "horizontal"). In the sidebar layout on large screens (64rem, Tailwind's
+ * `lg`), the rail + panel show and the top bar shows only the sidebar
+ * controls. Everywhere else the top bar shows the full navigation.
+ *   .nb2-side          rail + detail panel column
+ *   .nb2-when-sidebar  top-bar pieces for the desktop sidebar layout
+ *   .nb2-when-topnav   top-bar pieces for the horizontal layout and small screens
+ * Elements keep their own display utilities; these rules only hide them.
+ * ------------------------------------------------------------------------- */
+
+.nb2[data-nb2-layout="horizontal"] .nb2-side,
+.nb2[data-nb2-layout="horizontal"] .nb2-when-sidebar {
+  display: none !important;
+}
+
+@media (max-width: 63.999rem) {
+  .nb2 .nb2-side,
+  .nb2 .nb2-when-sidebar {
+    display: none !important;
+  }
+}
+
+@media (min-width: 64rem) {
+  .nb2:not([data-nb2-layout="horizontal"]) .nb2-when-topnav {
+    display: none !important;
+  }
+}
+
+/* Detail panel: collapses to zero width; content keeps its width while animating. */
+.nb2-panel {
+  width: var(--nb2-panel-width);
+  transition:
+    width 0.3s var(--nb2-ease),
+    opacity 0.2s ease;
+}
+
+.nb2-panel > * {
+  width: var(--nb2-panel-width);
+}
+
+.nb2[data-nb2-collapsed="true"] .nb2-panel {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+  border-inline-end-width: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Disclosure groups (children of an item). Animates height without a plugin:
+ *   <div class="nb2-collapse" data-open="true|false"><div>...</div></div>
+ * Bind data-open and inert from Alpine so closed content is not focusable.
+ * ------------------------------------------------------------------------- */
+
+.nb2-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.25s var(--nb2-ease);
+}
+
+.nb2-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.nb2-collapse > * {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Disclosure chevrons rotate when their row is open. */
+.nb2-chevron {
+  transition: transform 0.2s ease;
+}
+
+[aria-expanded="true"] > .nb2-chevron,
+[aria-expanded="true"] .nb2-chevron {
+  transform: rotate(180deg);
+}
+
+/* Icon rail hover feedback. */
+@keyframes nb2-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-12deg);
+  }
+  40% {
+    transform: rotate(10deg);
+  }
+  60% {
+    transform: rotate(-6deg);
+  }
+  80% {
+    transform: rotate(4deg);
+  }
+}
+
+.nb2-wiggle:hover > * {
+  animation: nb2-wiggle 0.45s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb2 *,
+  .nb2 *::before,
+  .nb2 *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}

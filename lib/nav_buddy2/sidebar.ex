@@ -9,7 +9,7 @@ defmodule NavBuddy2.Sidebar do
 
     * `:id` – unique identifier (atom or string)
     * `:title` – display title shown in the detail sidebar header
-    * `:icon` – icon name (atom) passed to the configured icon renderer
+    * `:icon` – icon name, a string such as `"hero-home"` or an atom (see `NavBuddy2.Icon`)
     * `:sections` – list of `NavBuddy2.Section` structs
     * `:position` – `:top` or `:bottom` placement in the icon rail (default `:top`)
     * `:permission` – optional permission atom; if present, the entire sidebar
@@ -20,7 +20,7 @@ defmodule NavBuddy2.Sidebar do
       %NavBuddy2.Sidebar{
         id: :dashboard,
         title: "Dashboard",
-        icon: :home,
+        icon: "hero-home",
         sections: [...],
         position: :top,
         permission: :view_dashboard
@@ -30,7 +30,7 @@ defmodule NavBuddy2.Sidebar do
   @type t :: %__MODULE__{
           id: atom() | String.t(),
           title: String.t(),
-          icon: atom(),
+          icon: atom() | String.t() | nil,
           sections: [NavBuddy2.Section.t()],
           position: :top | :bottom,
           permission: atom() | nil

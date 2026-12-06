@@ -1,342 +1,283 @@
 defmodule NavBuddy2.Renderer.IconRail do
   @moduledoc """
-  Renders the Level 1 icon rail — a vertical strip of icons
-  representing each sidebar section.
+  Renders the vertical icon rail of the sidebar layout: the brand at the top,
+  one icon per sidebar (`:top` sidebars, a spacer, then `:bottom` sidebars).
 
-  This mirrors the left-hand icon column from the React reference,
-  with top-positioned and bottom-positioned items separated by a spacer.
+    * a sidebar that is a single link (see `NavBuddy2.Active.simple_link_path/1`)
+      renders as a plain icon link;
+    * any other sidebar renders an icon button. When the detail panel is
+      expanded it switches the panel to that sidebar; when the panel is
+      collapsed it opens a flyout menu next to the rail.
 
-  Features:
-    - Simple-link sidebars navigate directly on click
-    - Multi-item sidebars show a flyout panel when the detail sidebar is collapsed
-    - Toggle button to expand/collapse the detail sidebar
-    - Uses daisyUI utility classes and Alpine.js for interactivity
+  Expects sidebars that are already permission-filtered by `NavBuddy2.Nav`.
+  Labels, ids and paths are never placed in Alpine expressions: the sidebar
+  id travels in `data-nb2-sidebar-id`.
   """
 
   use Phoenix.Component
 
-  alias NavBuddy2.{Resolver, Icon, Active}
+  alias NavBuddy2.{Active, Icon, Labels}
+  alias NavBuddy2.Renderer.Shared
 
-  attr(:sidebars, :list, required: true, doc: "Full list of NavBuddy2.Sidebar structs")
-  attr(:current_user, :any, required: true, doc: "Current user for permission filtering")
-  attr(:active_sidebar_id, :any, required: true, doc: "Currently active sidebar id")
-  attr(:current_path, :string, default: "/", doc: "Current route path for auto-active detection")
-  attr(:class, :string, default: "", doc: "Additional CSS classes for the rail container")
-  attr(:logo, :any, default: nil, doc: "Slot or assign for a custom logo at the top")
+  attr(:id, :string, required: true, doc: "Root id; prefix for generated ids")
+  attr(:sidebars, :list, required: true, doc: "Permission-filtered sidebars")
+  attr(:active_sidebar_id, :string, default: "", doc: "Sidebar shown in the panel")
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, default: NavBuddy2.Labels.defaults())
+  attr(:class, :any, default: nil)
+  attr(:logo, :any, default: nil)
+  attr(:brand, :list, default: [])
 
   def render(assigns) do
-    sidebars = Resolver.filter(assigns.sidebars, assigns.current_user)
-
-    top_items = Enum.filter(sidebars, &(&1.position == :top))
-    bottom_items = Enum.filter(sidebars, &(&1.position == :bottom))
+    indexed = Enum.with_index(assigns.sidebars)
 
     assigns =
       assigns
-      |> assign(:top_items, top_items)
-      |> assign(:bottom_items, bottom_items)
+      |> assign(:top, Enum.filter(indexed, fn {s, _} -> s.position != :bottom end))
+      |> assign(:bottom, Enum.filter(indexed, fn {s, _} -> s.position == :bottom end))
 
     ~H"""
-    <aside class={[
-      "w-16 bg-base-100 border-r border-base-300 flex flex-col items-center py-4 gap-2 shrink-0 sticky top-0 h-screen rounded-l-2xl z-20",
-      @class
-    ]}>
-      <%!-- Logo area --%>
-      <div class="mb-2 w-10 h-10 flex items-center justify-center">
-        <%= if @logo do %>
-          <%= @logo %>
+    <nav
+      data-nb2-rail
+      aria-label={Labels.t(@labels, :section_navigation)}
+      class={[
+        "w-16 h-full bg-base-100 border-r border-base-300 flex flex-col items-center py-3 gap-1",
+        @class
+      ]}
+    >
+      <div class="mb-2 min-h-10 flex items-center justify-center">
+        <%= if @brand != [] do %>
+          <%= render_slot(@brand) %>
         <% else %>
-          <div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
-            <span class="text-primary-content text-xs font-bold">NB</span>
-          </div>
+          <%= if @logo do %>
+            <%= @logo %>
+          <% else %>
+            <span class="size-8 rounded-lg bg-primary text-primary-content grid place-items-center text-xs font-bold">NB</span>
+          <% end %>
         <% end %>
       </div>
 
-      <div class="divider my-0 mx-0 h-0"></div>
+      <.rail_entry
+        :for={{sidebar, index} <- @top}
+        sidebar={sidebar}
+        index={index}
+        root_id={@id}
+        current_path={@current_path}
+        labels={@labels}
+      />
 
-      <%!-- Top navigation icons --%>
-      <div class="flex flex-col gap-1 w-full items-center">
-        <%= for sidebar <- @top_items do %>
-          <.rail_button
-            sidebar={sidebar}
-            active_sidebar_id={@active_sidebar_id}
-            current_path={@current_path}
-          />
-        <% end %>
-      </div>
-
-      <%!-- Spacer --%>
       <div class="flex-1"></div>
 
-      <%!-- Bottom navigation icons --%>
-      <div class="flex flex-col gap-1 w-full items-center">
-        <%= for sidebar <- @bottom_items do %>
-          <.rail_button
-            sidebar={sidebar}
-            active_sidebar_id={@active_sidebar_id}
-            current_path={@current_path}
-          />
-        <% end %>
-      </div>
-
-      <%!-- User avatar placeholder --%>
-      <div class="tooltip tooltip-right" data-tip="Profile">
-        <div class="w-8 h-8 rounded-full bg-base-300 flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-primary transition-all">
-          <Icon.icon name={:user} class="w-4 h-4" />
-        </div>
-      </div>
-    </aside>
+      <.rail_entry
+        :for={{sidebar, index} <- @bottom}
+        sidebar={sidebar}
+        index={index}
+        root_id={@id}
+        current_path={@current_path}
+        labels={@labels}
+      />
+    </nav>
     """
   end
 
   attr(:sidebar, :any, required: true)
-  attr(:active_sidebar_id, :any, required: true)
-  attr(:current_path, :string, required: true)
+  attr(:index, :integer, required: true)
+  attr(:root_id, :string, required: true)
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, required: true)
 
-  defp rail_button(assigns) do
-    is_active = Active.sidebar_active?(assigns.sidebar, assigns.current_path)
-    simple_link = Active.simple_link_path(assigns.sidebar)
+  defp rail_entry(assigns) do
+    sidebar = assigns.sidebar
+    simple_path = Active.simple_link_path(sidebar)
 
     assigns =
       assigns
-      |> assign(:is_active, is_active)
-      |> assign(:simple_link, simple_link)
+      |> assign(:active?, Active.sidebar_active?(sidebar, assigns.current_path))
+      |> assign(:simple_item, if(simple_path, do: simple_item(sidebar)))
+      |> assign(:flyout_id, Shared.dom_id(assigns.root_id, ["rail", "flyout", assigns.index]))
 
     ~H"""
-    <div
-      class="relative"
-      x-data="{ showFlyout: false, flyoutPos: { left: '0px', top: '0px' } }"
-      @click.outside="showFlyout = false"
-    >
-      <div class="tooltip tooltip-right z-50" data-tip={@sidebar.title}>
-        <%= if @simple_link do %>
-          <%!-- Simple link: always navigate directly --%>
-          <div
-            class={[
-              "w-10 h-10 flex items-center justify-center rounded-lg transition-colors duration-200",
-              if(@is_active, do: "bg-primary text-primary-content shadow-sm", else: "text-base-content/60 hover:bg-base-200 hover:text-base-content")
-            ]}
-            x-on:mouseenter="$el.style.animation = 'nb2-wiggle 0.4s ease-in-out'"
-            x-on:animationend="$el.style.animation = ''"
-          >
-            <.link navigate={@simple_link} class="flex items-center justify-center w-full h-full">
-              <Icon.icon name={@sidebar.icon} class="w-5 h-5" />
-            </.link>
-          </div>
-        <% else %>
-          <%!-- Multi-item sidebar: two buttons, one for collapsed, one for expanded --%>
-          <button
-            type="button"
-            class={[
-              "w-10 h-10 flex items-center justify-center rounded-lg transition-colors duration-200",
-              if(@is_active, do: "bg-primary text-primary-content shadow-sm", else: "text-base-content/60 hover:bg-base-200 hover:text-base-content")
-            ]}
-            x-show="$store.nav.sidebarCollapsed"
-            x-on:mouseenter="$el.style.animation = 'nb2-wiggle 0.4s ease-in-out'"
-            x-on:animationend="$el.style.animation = ''"
-            @click="
-              const rail = $el.closest('aside');
-              const railRect = rail.getBoundingClientRect();
-              const btnRect = $el.getBoundingClientRect();
-              const viewH = window.innerHeight;
-              const pad = 12;
-              const btnCenterY = btnRect.top + btnRect.height / 2;
-              flyoutPos = {
-                left: (railRect.right + 8) + 'px',
-                top: btnRect.top + 'px',
-                bottom: 'auto'
-              };
-              showFlyout = !showFlyout;
-              $nextTick(() => {
-                const panel = $el.closest('[x-data]').querySelector('[x-ref=&quot;flyoutPanel&quot;]');
-                if (panel) {
-                  const pH = panel.offsetHeight;
-                  let top;
-                  if (btnCenterY > viewH / 2) {
-                    top = btnRect.bottom - pH;
-                  } else {
-                    top = btnRect.top;
-                  }
-                  if (top + pH > viewH - pad) top = viewH - pH - pad;
-                  if (top < pad) top = pad;
-                  flyoutPos = {
-                    left: (railRect.right + 8) + 'px',
-                    top: top + 'px',
-                    bottom: 'auto'
-                  };
-                }
-              });
-            "
-          >
-            <Icon.icon name={@sidebar.icon} class="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            class={[
-              "w-10 h-10 flex items-center justify-center rounded-lg transition-colors duration-200",
-              if(@is_active, do: "bg-primary text-primary-content shadow-sm", else: "text-base-content/60 hover:bg-base-200 hover:text-base-content")
-            ]}
-            x-show="!$store.nav.sidebarCollapsed"
-            x-on:mouseenter="$el.style.animation = 'nb2-wiggle 0.4s ease-in-out'"
-            x-on:animationend="$el.style.animation = ''"
-            phx-click="nav_buddy2:switch_sidebar"
-            phx-value-id={@sidebar.id}
-          >
-            <Icon.icon name={@sidebar.icon} class="w-5 h-5" />
-          </button>
-        <% end %>
-      </div>
-
-      <%!-- Flyout panel (only for multi-item sidebars in collapsed mode) --%>
-      <%= unless @simple_link do %>
-        <div
-          x-ref="flyoutPanel"
-          x-show="showFlyout"
-          x-bind:style="'position:fixed;z-index:9999;min-width:17rem;left:' + flyoutPos.left + ';top:' + flyoutPos.top"
-          x-transition:enter="transition ease-out duration-200"
-          x-transition:enter-start="opacity-0 scale-95"
-          x-transition:enter-end="opacity-100 scale-100"
-          x-transition:leave="transition ease-in duration-150"
-          x-transition:leave-start="opacity-100 scale-100"
-          x-transition:leave-end="opacity-0 scale-95"
-          x-cloak
+    <div class="tooltip tooltip-right" data-tip={@sidebar.title}>
+      <%= if @simple_item do %>
+        <Shared.nav_link
+          item={@simple_item}
+          current={Shared.current?(@simple_item, @current_path)}
+          labels={@labels}
+          aria-label={@sidebar.title}
+          class={["nb2-wiggle", button_class(@active?)]}
         >
-          <.flyout_content sidebar={@sidebar} current_path={@current_path} />
+          <Icon.icon :if={@sidebar.icon} name={@sidebar.icon} class="size-5" />
+        </Shared.nav_link>
+      <% else %>
+        <div
+          x-data="nb2Flyout"
+          x-on:keydown.escape="close(true)"
+          x-on:click.outside="close()"
+          x-effect="if (!$store.nav.sidebarCollapsed) open = false"
+        >
+          <button
+            type="button"
+            x-ref="button"
+            class={["nb2-wiggle", button_class(@active?)]}
+            data-nb2-sidebar-id={to_string(@sidebar.id)}
+            aria-label={@sidebar.title}
+            aria-controls={@flyout_id}
+            aria-current={if @active?, do: "true"}
+            x-bind:aria-expanded="$store.nav.sidebarCollapsed ? String(open) : null"
+            x-bind:aria-pressed="$store.nav.sidebarCollapsed ? null : String($store.nav.activeSidebarId === $el.dataset.nb2SidebarId)"
+            x-bind:class="!$store.nav.sidebarCollapsed && $store.nav.activeSidebarId === $el.dataset.nb2SidebarId ? 'ring-2 ring-primary/40' : ''"
+            x-on:click="$store.nav.sidebarCollapsed ? toggle() : $store.nav.showSidebar($el.dataset.nb2SidebarId)"
+          >
+            <Icon.icon :if={@sidebar.icon} name={@sidebar.icon} class="size-5" />
+          </button>
+
+          <div
+            x-ref="panel"
+            id={@flyout_id}
+            x-show="open"
+            x-cloak
+            class="fixed z-50"
+            x-bind:style="{ left: left + 'px', top: top + 'px' }"
+            x-transition.opacity
+          >
+            <ul
+              class="menu bg-base-200 rounded-box shadow-lg border border-base-300 w-72 max-h-[70vh] overflow-y-auto flex-nowrap p-2"
+              aria-label={@sidebar.title}
+            >
+              <li class="menu-title"><%= @sidebar.title %></li>
+              <%= for {section, section_index} <- Enum.with_index(@sidebar.sections) do %>
+                <li :if={section.title} class="menu-title"><%= section.title %></li>
+                <.flyout_item
+                  :for={{item, item_index} <- Enum.with_index(section.items)}
+                  item={item}
+                  path={[@index, section_index, item_index]}
+                  root_id={@root_id}
+                  current_path={@current_path}
+                  labels={@labels}
+                />
+              <% end %>
+            </ul>
+          </div>
         </div>
       <% end %>
     </div>
     """
   end
 
-  # Flyout panel content — compact rendering of sidebar sections/items
-
-  attr(:sidebar, :any, required: true)
-  attr(:current_path, :string, required: true)
-
-  defp flyout_content(assigns) do
-    ~H"""
-    <ul
-      class="menu bg-base-200 rounded-box shadow-lg border border-base-300 w-72 max-h-[70vh] overflow-y-auto p-2"
-      x-data="{ flyoutExpanded: new Set() }"
-    >
-      <%!-- Sections --%>
-      <%= for {section, section_idx} <- Enum.with_index(@sidebar.sections) do %>
-        <%= if section.title do %>
-          <li class="menu-title">
-            <span><%= section.title %></span>
-          </li>
-        <% end %>
-        <%= for {item, item_idx} <- Enum.with_index(section.items) do %>
-          <.flyout_item
-            item={item}
-            item_key={"flyout-#{@sidebar.id}-#{section_idx}-#{item_idx}"}
-            current_path={@current_path}
-          />
-        <% end %>
-      <% end %>
-    </ul>
-    """
-  end
-
   attr(:item, :any, required: true)
-  attr(:item_key, :string, required: true)
-  attr(:current_path, :string, required: true)
+  attr(:path, :list, required: true)
+  attr(:root_id, :string, required: true)
+  attr(:current_path, :string, default: nil)
+  attr(:labels, :map, required: true)
 
   defp flyout_item(assigns) do
-    has_children? = assigns.item.children != []
-    active? = Active.active?(assigns.item, assigns.current_path)
-
-    child_active? =
-      has_children? && Enum.any?(assigns.item.children, &Active.active?(&1, assigns.current_path))
+    item = assigns.item
 
     assigns =
       assigns
-      |> assign(:has_children?, has_children?)
-      |> assign(:active?, active?)
-      |> assign(:child_active?, child_active?)
+      |> assign(:current?, Shared.current?(item, assigns.current_path))
+      |> assign(:active?, Shared.active?(item, assigns.current_path))
+      |> assign(:has_children?, item.children != [])
+      |> assign(:open?, Shared.open?(item, assigns.current_path))
+      |> assign(:children_id, Shared.dom_id(assigns.root_id, ["rail", "children" | assigns.path]))
 
     ~H"""
-    <li>
-      <%= if @item.to do %>
-        <.link
-          navigate={@item.to}
-          class={[
-            "mb-1",
-            if(@active?, do: "bg-primary/10 text-primary font-medium", else: "")
-          ]}
-          {if @item.target, do: [target: @item.target], else: []}
-        >
-          <%= if @item.icon do %>
-            <Icon.icon name={@item.icon} class="w-4 h-4 shrink-0" />
-          <% end %>
-          <span class="truncate"><%= @item.label %></span>
-          <%= if @item.badge do %>
-            <span class={["badge badge-xs", @item.badge_class || "badge-ghost"]}>
-              <%= @item.badge %>
-            </span>
-          <% end %>
-        </.link>
-      <% else %>
-        <%!-- Non-navigable group heading with children toggle --%>
-        <button
-          type="button"
-          class={["mb-2", if(@child_active?, do: "bg-primary/10 text-primary font-medium", else: "")]}
-          x-on:click={"
-            if (flyoutExpanded.has('#{@item_key}')) {
-              flyoutExpanded.delete('#{@item_key}');
-            } else {
-              flyoutExpanded.add('#{@item_key}');
-            }
-            flyoutExpanded = new Set(flyoutExpanded);
-          "}
-        >
-          <%= if @item.icon do %>
-            <Icon.icon name={@item.icon} class="w-4 h-4 shrink-0" />
-          <% end %>
-          <span class="truncate flex-1 text-left"><%= @item.label %></span>
-          <span
-            class="shrink-0 transition-transform duration-200"
-            x-bind:class={"flyoutExpanded.has('#{@item_key}') ? 'rotate-180' : ''"}
+    <li :if={!@has_children?}>
+      <Shared.nav_link
+        :if={@item.to}
+        item={@item}
+        current={@current?}
+        labels={@labels}
+        class={link_class(@active?)}
+        x-on:click="close()"
+      >
+        <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+        <span class="flex-1 truncate"><%= @item.label %></span>
+        <Shared.badge item={@item} />
+      </Shared.nav_link>
+      <span :if={!@item.to} class="menu-title"><%= @item.label %></span>
+    </li>
+    <li :if={@has_children?}>
+      <div x-data="{ open: $el.dataset.nb2Open === 'true' }" data-nb2-open={to_string(@open?)}>
+        <%= if @item.to do %>
+          <div class="flex items-center gap-1">
+            <Shared.nav_link
+              item={@item}
+              current={@current?}
+              labels={@labels}
+              class={[link_class(@active?), "flex-1 min-w-0"]}
+              x-on:click="close()"
+            >
+              <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+              <span class="flex-1 truncate"><%= @item.label %></span>
+              <Shared.badge item={@item} />
+            </Shared.nav_link>
+            <button
+              type="button"
+              class="flex items-center justify-center size-9 rounded-lg hover:bg-base-300 shrink-0"
+              aria-label={Labels.t(@labels, :toggle_children, @item.label)}
+              aria-expanded={to_string(@open?)}
+              x-bind:aria-expanded="String(open)"
+              aria-controls={@children_id}
+              x-on:click="open = !open"
+            >
+              <Icon.icon name="hero-chevron-down" class="size-4 nb2-chevron" />
+            </button>
+          </div>
+        <% else %>
+          <button
+            type="button"
+            class={[link_class(@active?), "w-full text-left"]}
+            aria-expanded={to_string(@open?)}
+            x-bind:aria-expanded="String(open)"
+            aria-controls={@children_id}
+            x-on:click="open = !open"
           >
-            <Icon.icon name={:chevron_down} class="w-3 h-3 opacity-50" />
-          </span>
-        </button>
-      <% end %>
-
-      <%!-- Children --%>
-      <%= if @has_children? do %>
-        <ul
-          x-show={"flyoutExpanded.has('#{@item_key}')"}
-          x-collapse
+            <Icon.icon :if={@item.icon} name={@item.icon} class="size-5 shrink-0" />
+            <span class="flex-1 truncate"><%= @item.label %></span>
+            <Shared.badge item={@item} />
+            <Icon.icon name="hero-chevron-down" class="size-4 nb2-chevron" />
+          </button>
+        <% end %>
+        <div
+          id={@children_id}
+          class="nb2-collapse"
+          data-open={to_string(@open?)}
+          x-bind:data-open="String(open)"
+          inert={!@open?}
+          x-bind:inert="!open"
         >
-          <%= for child <- @item.children do %>
-            <.flyout_child child={child} current_path={@current_path} />
-          <% end %>
-        </ul>
-      <% end %>
+          <div>
+            <ul class="ml-3 pl-2 border-l border-base-300 flex flex-col gap-0.5">
+              <.flyout_item
+                :for={{child, child_index} <- Enum.with_index(@item.children)}
+                item={child}
+                path={@path ++ [child_index]}
+                root_id={@root_id}
+                current_path={@current_path}
+                labels={@labels}
+              />
+            </ul>
+          </div>
+        </div>
+      </div>
     </li>
     """
   end
 
-  attr(:child, :any, required: true)
-  attr(:current_path, :string, required: true)
+  defp simple_item(%{sections: [%{items: [item]}]}), do: item
 
-  defp flyout_child(assigns) do
-    active? = Active.active?(assigns.child, assigns.current_path)
-    assigns = assign(assigns, :active?, active?)
+  defp button_class(active?) do
+    [
+      "size-10 flex items-center justify-center rounded-lg transition-colors cursor-pointer",
+      if(active?,
+        do: "bg-primary text-primary-content shadow-sm",
+        else: "text-base-content/60 hover:bg-base-200 hover:text-base-content"
+      )
+    ]
+  end
 
-    ~H"""
-    <li>
-      <%= if @child.to do %>
-        <.link
-          navigate={@child.to}
-          class={[if(@active?, do: "bg-primary/10 text-primary font-medium", else: "")]}
-        >
-          <%= @child.label %>
-        </.link>
-      <% else %>
-        <span class="menu-title"><%= @child.label %></span>
-      <% end %>
-    </li>
-    """
+  defp link_class(active?) do
+    ["flex items-center gap-2 min-h-9 px-2 py-1.5 rounded-lg" | Shared.row_class(active?)]
   end
 end
